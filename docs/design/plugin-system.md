@@ -202,7 +202,35 @@ severity = "low"          # Escalation severity if failed
 | `cron` | `schedule = "0 9 * * *"` | Run on cron schedule |
 | `condition` | `check = "cmd"` | Run check command, run if exit 0 |
 | `event` | `on = "startup"` | Run on Deacon startup |
+| `event` | `on = "on_spawn"` | Run before polecat starts (lifecycle) |
+| `event` | `on = "on_handoff"` | Run on agent handoff (lifecycle) |
+| `event` | `on = "on_planning"` | Run during convoy creation (lifecycle) |
+| `event` | `on = "on_merge"` | Run before Refinery merge (lifecycle) |
 | `manual` | (no gate section) | Never auto-run, dispatch explicitly |
+
+### Lifecycle Events
+
+Lifecycle events differ from periodic plugins:
+
+- **Execution**: Run inline (synchronously), not dispatched to dogs
+- **Return value**: Output is captured and returned as context for injection
+- **Timeout**: Configurable via `[config]` section, default 5 seconds
+- **Graceful degradation**: Failures logged but don't block the lifecycle event
+
+**Environment variables passed to lifecycle hooks:**
+
+| Event | Variables |
+|-------|-----------|
+| `on_spawn` | `HOOK_BEAD`, `RIG`, `POLECAT`, `WORKTREE_PATH` |
+| `on_handoff` | `HANDOFF_BEAD`, `FROM_AGENT`, `TO_AGENT`, `SUMMARY` |
+| `on_planning` | `CONVOY_INTENT`, `RIG`, `ISSUES` |
+| `on_merge` | `BRANCH`, `TARGET`, `MR_BEAD` |
+
+**Plugin-specific variables:**
+- `GT_PLUGIN_NAME` - Plugin name
+- `GT_PLUGIN_PATH` - Plugin directory path
+- `GT_TOWN_ROOT` - Town root path
+- `GT_CONFIG_*` - Values from `[config]` section (uppercased)
 
 ### Instructions Section
 

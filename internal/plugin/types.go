@@ -35,6 +35,10 @@ type Plugin struct {
 	// Gate defines when the plugin should run.
 	Gate *Gate `json:"gate,omitempty"`
 
+	// Config holds plugin-specific configuration (arbitrary key-value pairs).
+	// Used by lifecycle plugins for settings like timeout, CLI paths, etc.
+	Config map[string]any `json:"config,omitempty"`
+
 	// Tracking defines labels and digest settings.
 	Tracking *Tracking `json:"tracking,omitempty"`
 
@@ -87,12 +91,44 @@ const (
 	// GateCondition runs if a check command returns exit 0.
 	GateCondition GateType = "condition"
 
-	// GateEvent runs on specific events (startup, etc).
+	// GateEvent runs on specific events (startup, lifecycle hooks, etc).
 	GateEvent GateType = "event"
 
 	// GateManual never auto-runs, must be triggered explicitly.
 	GateManual GateType = "manual"
 )
+
+// Event.On values for GateEvent plugins.
+const (
+	// EventStartup runs on Deacon startup.
+	EventStartup = "startup"
+
+	// EventOnSpawn runs before a polecat starts work.
+	// Environment: HOOK_BEAD, RIG, POLECAT, WORKTREE_PATH
+	EventOnSpawn = "on_spawn"
+
+	// EventOnHandoff runs when an agent hands off work.
+	// Environment: HANDOFF_BEAD, FROM_AGENT, TO_AGENT, SUMMARY
+	EventOnHandoff = "on_handoff"
+
+	// EventOnPlanning runs during convoy creation by Mayor.
+	// Environment: CONVOY_INTENT, RIG, ISSUES
+	EventOnPlanning = "on_planning"
+
+	// EventOnMerge runs before Refinery merges a branch.
+	// Environment: BRANCH, TARGET, MR_BEAD
+	EventOnMerge = "on_merge"
+)
+
+// IsLifecycleEvent returns true if the event is a lifecycle hook (inline execution).
+func IsLifecycleEvent(event string) bool {
+	switch event {
+	case EventOnSpawn, EventOnHandoff, EventOnPlanning, EventOnMerge:
+		return true
+	default:
+		return false
+	}
+}
 
 // Tracking defines how plugin runs are tracked.
 type Tracking struct {
@@ -117,12 +153,13 @@ type Execution struct {
 
 // PluginFrontmatter represents the TOML frontmatter in plugin.md files.
 type PluginFrontmatter struct {
-	Name        string     `toml:"name"`
-	Description string     `toml:"description"`
-	Version     int        `toml:"version"`
-	Gate        *Gate      `toml:"gate,omitempty"`
-	Tracking    *Tracking  `toml:"tracking,omitempty"`
-	Execution   *Execution `toml:"execution,omitempty"`
+	Name        string         `toml:"name"`
+	Description string         `toml:"description"`
+	Version     int            `toml:"version"`
+	Gate        *Gate          `toml:"gate,omitempty"`
+	Config      map[string]any `toml:"config,omitempty"`
+	Tracking    *Tracking      `toml:"tracking,omitempty"`
+	Execution   *Execution     `toml:"execution,omitempty"`
 }
 
 // PluginSummary provides a concise overview of a plugin.

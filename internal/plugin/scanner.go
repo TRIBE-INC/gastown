@@ -182,6 +182,7 @@ func parsePluginMD(content []byte, pluginDir string, location Location, rigName 
 		Path:         pluginDir,
 		RigName:      rigName,
 		Gate:         fm.Gate,
+		Config:       fm.Config,
 		Tracking:     fm.Tracking,
 		Execution:    fm.Execution,
 		Instructions: body,
