@@ -494,6 +494,97 @@ gt escalate --severity=medium \
 
 ---
 
+## Example: MUSE Lifecycle Plugin
+
+MUSE (Multi-agent Unified System for Execution) is a lifecycle plugin that injects tribal knowledge from TRIBE into polecat sessions.
+
+```markdown
++++
+name = "muse"
+description = "TRIBE librarian for tribal knowledge retrieval and context injection"
+version = 1
+
+[gate]
+type = "event"
+on = "on_spawn"
+
+[config]
+# Path to tribe CLI (defaults to "tribe" in PATH)
+tribe_cli = "tribe"
+
+# Timeout for TRIBE queries in milliseconds
+timeout_ms = 5000
+
+# Maximum number of search results to include
+max_results = 5
+
+# Include knowledge base patterns in context
+include_kb = true
+
+# Project filter for search (uses RIG name if empty)
+project_filter = ""
+
+[tracking]
+labels = ["plugin:muse", "category:knowledge", "lifecycle:on_spawn"]
+digest = false
++++
+
+# MUSE - Tribal Knowledge Injection
+
+MUSE provides tribal knowledge from past TRIBE sessions to help polecats work more effectively.
+
+## What MUSE Does
+
+When a polecat spawns, MUSE:
+
+1. Extracts keywords from the hooked bead (task title and description)
+2. Queries TRIBE for relevant past sessions using `tribe search`
+3. Optionally queries the knowledge base for established patterns
+4. Formats results as context for injection into the polecat's session
+```
+
+### Hook Script Pattern
+
+Lifecycle plugins use executable hook scripts (`hook.sh`) for execution:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Config values passed as GT_CONFIG_* env vars
+TRIBE_CLI="${GT_CONFIG_TRIBE_CLI:-tribe}"
+MAX_RESULTS="${GT_CONFIG_MAX_RESULTS:-5}"
+
+# Lifecycle env vars
+# HOOK_BEAD, RIG, POLECAT, WORKTREE_PATH (for on_spawn)
+
+# Graceful degradation - exit 0 if CLI not available
+if ! command -v "$TRIBE_CLI" &>/dev/null; then
+    echo "Warning: tribe CLI not found" >&2
+    exit 0
+fi
+
+# Query and output context
+SESSIONS=$("$TRIBE_CLI" search "$KEYWORDS" --limit="$MAX_RESULTS" 2>/dev/null || echo "")
+
+if [[ -n "$SESSIONS" ]]; then
+    echo "## Tribal Knowledge (from MUSE)"
+    echo ""
+    echo "$SESSIONS"
+fi
+
+exit 0
+```
+
+### Key Principles
+
+1. **Graceful degradation**: Always exit 0, log warnings to stderr
+2. **Timeout respect**: Plugin config specifies timeout_ms
+3. **Context output**: stdout becomes injected context
+4. **Environment**: Access GT_CONFIG_*, RIG, POLECAT, HOOK_BEAD, etc.
+
+---
+
 ## Open Questions
 
 1. **Plugin discovery in multiple clones**: If gastown has crew/george, crew/max, crew/joe - which clone's plugins/ dir is canonical? Probably: scan all, dedupe by name, prefer rig-root if exists.
@@ -511,3 +602,6 @@ gt escalate --severity=medium \
 - PRIMING.md - Core design principles
 - mol-deacon-patrol.formula.toml - Patrol step plugin-run
 - ~/gt/plugins/README.md - Current plugin stub
+- plugins/muse/ - MUSE tribal knowledge plugin (lifecycle example)
+- internal/plugin/lifecycle.go - LifecycleExecutor implementation
+- internal/plugin/lifecycle_test.go - Lifecycle plugin tests
