@@ -633,6 +633,159 @@ func TestExplain(t *testing.T) {
 	})
 }
 
+// TestExecuteSpawnPlugins tests lifecycle plugin execution in prime context.
+func TestExecuteSpawnPlugins(t *testing.T) {
+	t.Run("no_town_root", func(t *testing.T) {
+		ctx := RoleContext{
+			TownRoot: "",
+		}
+		result := executeSpawnPlugins(ctx)
+		if result != "" {
+			t.Errorf("expected empty result for empty town root, got %q", result)
+		}
+	})
+
+	t.Run("no_plugins", func(t *testing.T) {
+		townRoot := t.TempDir()
+		// Create empty plugins directory
+		if err := os.MkdirAll(filepath.Join(townRoot, "plugins"), 0755); err != nil {
+			t.Fatalf("create plugins dir: %v", err)
+		}
+
+		ctx := RoleContext{
+			TownRoot: townRoot,
+			Rig:      "testrig",
+			Polecat:  "tester",
+		}
+		result := executeSpawnPlugins(ctx)
+		if result != "" {
+			t.Errorf("expected empty result for no plugins, got %q", result)
+		}
+	})
+
+	t.Run("with_spawn_plugin", func(t *testing.T) {
+		townRoot := t.TempDir()
+
+		// Create plugin directory
+		pluginDir := filepath.Join(townRoot, "plugins", "test-spawn")
+		if err := os.MkdirAll(pluginDir, 0755); err != nil {
+			t.Fatalf("create plugin dir: %v", err)
+		}
+
+		// Write plugin.md
+		pluginMD := `+++
+name = "test-spawn"
+version = 1
+
+[gate]
+type = "event"
+on = "on_spawn"
++++
+
+Test spawn plugin
+`
+		if err := os.WriteFile(filepath.Join(pluginDir, "plugin.md"), []byte(pluginMD), 0644); err != nil {
+			t.Fatalf("write plugin.md: %v", err)
+		}
+
+		// Write hook script that outputs context with environment
+		hookScript := `#!/bin/sh
+echo "## Test Spawn Context"
+echo "RIG: $RIG"
+echo "POLECAT: $POLECAT"
+`
+		if err := os.WriteFile(filepath.Join(pluginDir, "hook.sh"), []byte(hookScript), 0755); err != nil {
+			t.Fatalf("write hook.sh: %v", err)
+		}
+
+		ctx := RoleContext{
+			TownRoot: townRoot,
+			Rig:      "testrig",
+			Polecat:  "tester",
+		}
+
+		result := executeSpawnPlugins(ctx)
+
+		if result == "" {
+			t.Fatal("expected non-empty result from spawn plugin")
+		}
+		if !strings.Contains(result, "Test Spawn Context") {
+			t.Errorf("expected result to contain 'Test Spawn Context', got: %s", result)
+		}
+		if !strings.Contains(result, "RIG: testrig") {
+			t.Errorf("expected result to contain 'RIG: testrig', got: %s", result)
+		}
+		if !strings.Contains(result, "POLECAT: tester") {
+			t.Errorf("expected result to contain 'POLECAT: tester', got: %s", result)
+		}
+	})
+
+	t.Run("plugin_failure_logged_not_fatal", func(t *testing.T) {
+		townRoot := t.TempDir()
+
+		// Create plugin that fails
+		pluginDir := filepath.Join(townRoot, "plugins", "failing")
+		if err := os.MkdirAll(pluginDir, 0755); err != nil {
+			t.Fatalf("create plugin dir: %v", err)
+		}
+
+		pluginMD := `+++
+name = "failing"
+version = 1
+
+[gate]
+type = "event"
+on = "on_spawn"
+
+[config]
+timeout_ms = 100
++++
+
+Failing plugin
+`
+		if err := os.WriteFile(filepath.Join(pluginDir, "plugin.md"), []byte(pluginMD), 0644); err != nil {
+			t.Fatalf("write plugin.md: %v", err)
+		}
+
+		// Hook that exits with error
+		hookScript := `#!/bin/sh
+echo "about to fail" >&2
+exit 1
+`
+		if err := os.WriteFile(filepath.Join(pluginDir, "hook.sh"), []byte(hookScript), 0755); err != nil {
+			t.Fatalf("write hook.sh: %v", err)
+		}
+
+		// Capture stderr
+		oldStderr := os.Stderr
+		r, w, _ := os.Pipe()
+		os.Stderr = w
+
+		ctx := RoleContext{
+			TownRoot: townRoot,
+		}
+
+		// Should not panic
+		result := executeSpawnPlugins(ctx)
+
+		w.Close()
+		var buf bytes.Buffer
+		io.Copy(&buf, r)
+		os.Stderr = oldStderr
+		stderrOutput := buf.String()
+
+		// Result should be empty (plugin failed)
+		if result != "" {
+			t.Errorf("expected empty result from failed plugin, got: %s", result)
+		}
+
+		// Should have logged warning
+		if !strings.Contains(stderrOutput, "Warning") || !strings.Contains(stderrOutput, "failing") {
+			t.Errorf("expected warning about failed plugin in stderr, got: %s", stderrOutput)
+		}
+	})
+}
+
 // TestDryRunSkipsSideEffects tests that --dry-run skips various side effects via CLI.
 func TestDryRunSkipsSideEffects(t *testing.T) {
 	// Find the gt binary

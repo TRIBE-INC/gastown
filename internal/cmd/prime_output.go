@@ -3,12 +3,16 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/steveyegge/gastown/internal/beads"
 	"github.com/steveyegge/gastown/internal/checkpoint"
+	"github.com/steveyegge/gastown/internal/config"
+	"github.com/steveyegge/gastown/internal/constants"
 	"github.com/steveyegge/gastown/internal/deacon"
+	"github.com/steveyegge/gastown/internal/plugin"
 	"github.com/steveyegge/gastown/internal/rig"
 	"github.com/steveyegge/gastown/internal/session"
 	"github.com/steveyegge/gastown/internal/style"
@@ -77,6 +81,16 @@ func outputPrimeContext(ctx RoleContext) error {
 	}
 
 	fmt.Print(output)
+
+	// Execute lifecycle plugins for polecat/crew spawn
+	if roleName == "polecat" || roleName == "crew" {
+		lifecycleContext := executeSpawnPlugins(ctx)
+		if lifecycleContext != "" {
+			fmt.Println()
+			fmt.Print(lifecycleContext)
+		}
+	}
+
 	return nil
 }
 
@@ -224,6 +238,62 @@ func outputUnknownContext(ctx RoleContext) {
 	fmt.Println("- Town root or `mayor/` - Mayor role")
 	fmt.Println()
 	fmt.Printf("Town root: %s\n", style.Dim.Render(ctx.TownRoot))
+}
+
+// executeSpawnPlugins runs lifecycle plugins for the on_spawn event.
+// Returns context to inject into the agent session, or empty string if no plugins or all fail.
+func executeSpawnPlugins(ctx RoleContext) string {
+	if ctx.TownRoot == "" {
+		return ""
+	}
+
+	// Get rig names for plugin discovery
+	rigsConfigPath := constants.MayorRigsPath(ctx.TownRoot)
+	rigsConfig, err := config.LoadRigsConfig(rigsConfigPath)
+	var rigNames []string
+	if err == nil && rigsConfig != nil {
+		for name := range rigsConfig.Rigs {
+			rigNames = append(rigNames, name)
+		}
+	}
+
+	// Create lifecycle executor
+	executor := plugin.NewLifecycleExecutor(ctx.TownRoot, rigNames)
+
+	// Check if any plugins are registered for on_spawn
+	if !executor.HasPluginsForEvent(plugin.EventOnSpawn) {
+		return ""
+	}
+
+	// Build environment for plugins
+	env := map[string]string{
+		"RIG":           ctx.Rig,
+		"POLECAT":       ctx.Polecat,
+		"WORKTREE_PATH": ctx.WorkDir,
+	}
+
+	// Try to get hook bead from agent bead
+	if ctx.Polecat != "" && ctx.Rig != "" {
+		bd := beads.New(ctx.TownRoot)
+		agentID := fmt.Sprintf("%s-%s-polecat-%s", beads.GetPrefixForRig(ctx.TownRoot, ctx.Rig), ctx.Rig, ctx.Polecat)
+		if issue, fields, err := bd.GetAgentBead(agentID); err == nil && issue != nil && fields != nil {
+			if fields.HookBead != "" {
+				env["HOOK_BEAD"] = fields.HookBead
+			}
+		}
+	}
+
+	// Execute plugins
+	context, results := executor.ExecuteForEvent(plugin.EventOnSpawn, env)
+
+	// Log any failures (non-fatal)
+	for _, result := range results {
+		if result.Error != nil {
+			fmt.Fprintf(os.Stderr, "Warning: lifecycle plugin %s failed: %v\n", result.PluginName, result.Error)
+		}
+	}
+
+	return context
 }
 
 // outputHandoffContent reads and displays the pinned handoff bead for the role.
