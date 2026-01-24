@@ -2,6 +2,33 @@
 
 > Design constraints and requirements for integrating TRIBE MUSE (librarian agent) into Gas Town.
 > Written 2026-01-21.
+> **Updated 2026-01-23: Implementation complete, P0 features shipped.**
+
+## Implementation Status
+
+| Component | Status | PR |
+|-----------|--------|-----|
+| Lifecycle plugin infrastructure | ✅ Complete | [#1](https://github.com/TRIBE-INC/gastown/pull/1) |
+| MUSE plugin (on_spawn) | ✅ Complete | [#2](https://github.com/TRIBE-INC/gastown/pull/2) |
+| Integration with gt prime | ✅ Complete | [#2](https://github.com/TRIBE-INC/gastown/pull/2) |
+| Unit tests | ✅ 16 tests passing | [#2](https://github.com/TRIBE-INC/gastown/pull/2) |
+| Documentation | ✅ Complete | plugin-system.md |
+
+### Files Changed
+
+**Lifecycle Plugin Infrastructure (PR #1):**
+- `internal/plugin/types.go` - Added lifecycle event constants
+- `internal/plugin/lifecycle.go` - LifecycleExecutor implementation
+- `internal/plugin/lifecycle_test.go` - 8 unit tests
+- `internal/plugin/scanner.go` - Added Config field to Plugin struct
+- `docs/design/plugin-system.md` - Lifecycle events documentation
+
+**MUSE Plugin (PR #2):**
+- `plugins/muse/plugin.md` - Plugin definition with on_spawn gate
+- `plugins/muse/hook.sh` - Hook script querying tribe CLI
+- `internal/cmd/prime_output.go` - Integration with gt prime
+- `internal/plugin/muse_integration_test.go` - 4 integration tests
+- `internal/cmd/prime_test.go` - 4 executeSpawnPlugins tests
 
 ## Problem Statement
 
@@ -310,26 +337,72 @@ MUSE can initiate **INQUISITION** — periodic check-ins:
 
 ## Success Criteria
 
-1. **Polecat context injection works** — Spawned polecats receive relevant tribal knowledge
-2. **Mayor can query MUSE** — Planning molecules access historical patterns
-3. **Graceful degradation** — No failures when MUSE unavailable
-4. **Toggle works** — MOD can be enabled/disabled without issues
-5. **No performance regression** — Spawn time increase < 5 seconds when enabled
+| Criterion | Status | Notes |
+|-----------|--------|-------|
+| Polecat context injection works | ✅ | on_spawn hook injects tribal knowledge |
+| Mayor can query MUSE | ⏳ P1 | Requires on_planning implementation |
+| Graceful degradation | ✅ | Tested: exit 0 when CLI unavailable |
+| Toggle works | ✅ | Remove plugin directory to disable |
+| No performance regression | ✅ | 5s timeout, non-blocking |
+
+### Test Coverage
+
+```
+=== Plugin Tests (16 passing) ===
+TestIsLifecycleEvent (8 subtests)
+TestLifecycleExecutor_NoPlugins
+TestLifecycleExecutor_NonLifecycleEvent
+TestLifecycleExecutor_PluginWithHook
+TestLifecycleExecutor_PluginTimeout
+TestLifecycleExecutor_PluginWithoutHook
+TestLifecycleExecutor_MultiplePlugins
+TestLifecycleExecutor_HasPluginsForEvent
+
+=== MUSE Integration Tests (4 passing) ===
+TestMusePluginDiscovery
+TestMusePluginLifecycleExecution
+TestMusePluginConfigEnvVars
+TestMuseHookScriptGracefulDegradation
+
+=== Prime Integration Tests (4 passing) ===
+TestExecuteSpawnPlugins/no_town_root
+TestExecuteSpawnPlugins/no_plugins
+TestExecuteSpawnPlugins/with_spawn_plugin
+TestExecuteSpawnPlugins/plugin_failure_logged_not_fatal
+```
 
 ---
 
-## Open Questions
+## Resolved Questions
 
-1. **MOD vs Plugin**: Should MUSE be a "MOD" (new concept) or a "Plugin" (existing system)?
-   - Plugins are designed for periodic maintenance tasks during patrol
-   - MODs would be a new concept for always-on integrations
-   - **Recommendation**: New MOD concept — plugins don't fit the lifecycle hook pattern
+1. **MOD vs Plugin**: ✅ RESOLVED — Extended plugin system
+   - Decision: Extend existing plugin system with lifecycle event gates
+   - Rationale: Avoids new concept, leverages existing discovery/config
+   - Implementation: `gate.type = "event"` with `gate.on = "on_spawn"`
 
-2. **Agent vs Tool**: Should MUSE be available as a gastown "agent" that Mayor can spawn, or purely as hooks?
-   - **Recommendation**: Both — hooks for automatic injection, agent for explicit queries
+2. **Agent vs Tool**: ✅ RESOLVED — Hooks first, agent later
+   - Decision: Start with hooks for automatic injection (P0)
+   - Future: Agent for explicit queries can be added as P1
+   - Implementation: on_spawn hook injects context automatically
 
-3. **Session scope**: Should MUSE index all gastown sessions or only completed ones?
-   - **Recommendation**: Start with completed only (on handoff/done events)
+3. **Session scope**: ✅ RESOLVED — Query existing TRIBE data
+   - Decision: Use TRIBE CLI's existing session index
+   - Rationale: TRIBE already captures sessions from all CLIs
+   - Implementation: `tribe search` and `tribe kb search` queries
+
+## Open Questions (Remaining)
+
+1. **on_handoff implementation**: How should handoff context be captured and sent to TRIBE?
+   - Current: Only on_spawn implemented
+   - Future: on_handoff would need to call `tribe` to push session summary
+
+2. **on_planning implementation**: How should Mayor access MUSE for convoy planning?
+   - Current: Not implemented
+   - Future: Would inject historical patterns into Mayor's planning context
+
+3. **INQUISITION**: Should MUSE periodically verify polecats are on track?
+   - Current: Not implemented
+   - Future: Could be a periodic plugin with condition gate
 
 ---
 
